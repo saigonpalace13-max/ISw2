@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f172a">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<title>SpotOps Army</title>
+<style>
+:root { color-scheme: light dark; }
+* { box-sizing: border-box; }
+body { font-family: -apple-system, system-ui, Segoe UI, Roboto, Helvetica, Arial, sans-serif; margin:0; background:#0b1020; color:#e5e7eb; }
+header { padding:16px; background:#111827; position:sticky; top:0; z-index:10; }
+h1 { font-size:18px; margin:0; }
+main { padding:16px; padding-bottom:96px; }
+.card { background:#111827; border:1px solid #1f2937; border-radius:12px; padding:12px; margin-bottom:12px; }
+label { display:block; margin:8px 0 6px; font-size:14px; color:#cbd5e1; }
+select, button, input[type="checkbox"] { font-size:16px; }
+select, .btn, input[type="file"] { width:100%; padding:10px; border-radius:10px; border:1px solid #374151; background:#0b1224; color:#e5e7eb }
+.btn-primary { background:#2563eb; border-color:#1d4ed8; }
+.row { display:flex; gap:10px; }
+.row > * { flex:1 }
+.thumb { width:100%; max-height:240px; object-fit:contain; border-radius:8px; background:#0b1224; }
+.muted { color:#9ca3af; font-size:12px; }
+.tabs { display:flex; position:fixed; left:0; right:0; bottom:0; background:#0b1020; border-top:1px solid #1f2937; }
+.tab { flex:1; text-align:center; padding:12px; color:#9ca3af; text-decoration:none; }
+.tab.active { color:#e5e7eb; }
+.badge { font-size:11px; padding:2px 6px; border:1px solid #374151; border-radius:9999px; color:#cbd5e1; }
+.grid { display:grid; grid-template-columns: repeat(2, 1fr); gap:10px; }
+.stat { font-size:12px; color:#cbd5e1; }
+.kbd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; background:#0b1224; border:1px solid #1f2937; border-radius:6px; padding:2px 4px; }
+.result-win{ color:#bbf7d0 } .result-lose{ color:#fecaca } .result-draw{ color:#fde68a }
+</style>
+</head>
+<body>
+<header><h1>SpotOps Army</h1></header>
+<main id="app"><noscript>This app needs JavaScript enabled.</noscript></main>
+<nav class="tabs">
+  <button class="tab" data-tab="submit">Submit</button>
+  <button class="tab" data-tab="army">Army</button>
+  <button class="tab" data-tab="battle">Battle</button>
+  <button class="tab" data-tab="me">Me</button>
+</nav>
+
+<script>
+(function(){
+  const KEY='spotops.army.v1';
+  const UNITS={
+    humvee:{name:'Humvee', atk:3, def:3, spd:4, rarity:'common'},
+    tank:{name:'Tank', atk:8, def:9, spd:2, rarity:'rare'},
+    heli:{name:'Helicopter', atk:7, def:4, spd:7, rarity:'rare'},
+    arty:{name:'Artillery', atk:9, def:3, spd:1, rarity:'epic'},
+    sign:{name:'Recon (Sign Intel)', atk:1, def:1, spd:3, rarity:'common'},
+    base:{name:'FOB (Location Intel)', atk:0, def:5, spd:0, rarity:'uncommon'},
+    infantry:{name:'Infantry (consent)', atk:4, def:3, spd:3, rarity:'uncommon'}
+  };
+  const CATEGORIES=[
+    {key:'humvee', label:'Humvee', needsConsent:false},
+    {key:'tank', label:'Tank', needsConsent:false},
+    {key:'heli', label:'Helicopter', needsConsent:false},
+    {key:'arty', label:'Artillery', needsConsent:false},
+    {key:'base', label:'Military Location (FOB/Gate)', needsConsent:false},
+    {key:'sign', label:'Military Sign', needsConsent:false},
+    {key:'infantry', label:'Person in Uniform (consent required)', needsConsent:true}
+  ];
+
+  function dayKey(d=new Date()){ return new Date(d.toISOString().slice(0,10)).toISOString().slice(0,10) }
+  function load(){ try{return JSON.parse(localStorage.getItem(KEY)||'{}')}catch{return{}} }
+  function save(s){ localStorage.setItem(KEY, JSON.stringify(s)) }
+  function init(){
+    const s=load();
+    if(!s.me){ const animals=['Coyote','Viper','Falcon','Badger','Raven','Panther','Fox','Wolf','Hawk','Otter']; const n=Math.floor(Math.random()*89)+11; s.me={uid:crypto.randomUUID(), alias:animals[Math.floor(Math.random()*animals.length)]+n, elo:1000}; }
+    if(!s.inventory) s.inventory={};
+    if(!s.submissions) s.submissions=[];
+    if(!s.battles) s.battles=[];
+    save(s); 
+    return s;
+  }
+  function state(){ return init() }
+  function addUnit(unitKey, qty=1){ const s=state(); s.inventory[unitKey]=(s.inventory[unitKey]||0)+qty; save(s); }
+  function addSubmission(meta){ const s=state(); s.submissions.push(meta); save(s); }
+  function inventoryList(){ const s=state(); return Object.entries(s.inventory).map(([k,c])=>({key:k, count:c, ...UNITS[k]})).sort((a,b)=> (b.count*b.atk+b.def)-(a.count*a.atk+a.def)); }
+  function myProfile(){ return state().me }
+  function setProfile(p){ const s=state(); s.me={...s.me, ...p}; save(s); }
+  function logBattle(b){ const s=state(); s.battles.unshift(b); s.battles=s.battles.slice(0,20); save(s); }
+  function battles(){ return state().battles }
+
+  const app=document.getElementById('app');
+  const tabs=Array.from(document.querySelectorAll('.tab'));
+  let current='submit';
+  function setTab(t){ current=t; render(); }
+  tabs.forEach(t=> t.addEventListener('click', ()=> setTab(t.dataset.tab)));
+  function render(){
+    tabs.forEach(t=> t.classList.toggle('active', t.dataset.tab===current));
+    app.innerHTML='';
+    if(current==='submit') app.appendChild(viewSubmit(()=> setTab('army')));
+    if(current==='army') app.appendChild(viewArmy());
+    if(current==='battle') app.appendChild(viewBattle());
+    if(current==='me') app.appendChild(viewMe());
+  }
+
+  function viewSubmit(onDone){
+    const wrap=document.createElement('div');
+    wrap.innerHTML=`
+      <div class="card">
+        <div class="muted">Take a photo to recruit that unit into your army.</div>
+        <label>Unit type</label>
+        <select id="cat">${CATEGORIES.map(c=>`<option value="${c.key}">${c.label}</option>`).join('')}</select>
+        <label class="row" style="align-items:center;gap:8px;margin-top:8px">
+          <input type="checkbox" id="consent"/> I have consent if a person is visible
+        </label>
+        <div class="card" id="previewBox">
+          <img id="preview" class="thumb" alt="preview" />
+          <div class="muted" id="status">No photo yet.</div>
+        </div>
+        <div class="row">
+          <button class="btn btn-primary" id="shoot">Open Camera</button>
+          <button class="btn" id="submit" disabled>Recruit</button>
+        </div>
+        <div id="notice" class="notice"></div>
+        <p class="muted">If consent is OFF and the unit is a person, the photo is pixelated and recruitment fails (0 units).</p>
+      </div>`;
+
+    const file=document.createElement('input');
+    file.type='file'; file.accept='image/*'; file.setAttribute('capture','environment'); file.style.display='none'; wrap.appendChild(file);
+
+    const catSel=wrap.querySelector('#cat');
+    const consent=wrap.querySelector('#consent');
+    const shoot=wrap.querySelector('#shoot');
+    const submit=wrap.querySelector('#submit');
+    const preview=wrap.querySelector('#preview');
+    const status=wrap.querySelector('#status');
+    const notice=wrap.querySelector('#notice');
+    let imgBlob=null;
+
+    shoot.addEventListener('click', ()=> file.click());
+    file.addEventListener('change', async ()=>{
+      const f=file.files[0]; if(!f) return;
+      status.textContent='Processing...';
+      const url=URL.createObjectURL(f);
+      const img=await loadImg(url);
+      const selected=CATEGORIES.find(x=> x.key===catSel.value);
+      const processed = selected.needsConsent && !consent.checked ? await pixelate(img) : img;
+      imgBlob = await toBlob(processed, 'image/jpeg', 0.85);
+      preview.src = URL.createObjectURL(imgBlob);
+      status.textContent='Ready to recruit';
+      submit.disabled=false;
+    });
+
+    submit.addEventListener('click', async ()=>{
+      if(!imgBlob) return;
+      const unitKey=catSel.value;
+      const unit=CATEGORIES.find(x=> x.key===unitKey);
+      const dkey=dayKey();
+      if(unit.needsConsent && !consent.checked){
+        addSubmission({id:crypto.randomUUID(), unit:unitKey, dayKey:dkey, createdAt:Date.now(), recruited:0, reason:'no_consent'});
+        notice.textContent='Recruitment failed (consent required). Photo stored locally (pixelated).';
+      }else{
+        addUnit(unitKey, 1);
+        addSubmission({id:crypto.randomUUID(), unit:unitKey, dayKey:dkey, createdAt:Date.now(), recruited:1});
+        notice.textContent=`Recruited 1 × ${UNITS[unitKey].name}.`;
+      }
+      imgBlob=null; preview.removeAttribute('src'); submit.disabled=true; consent.checked=false; status.textContent='No photo yet.';
+      if(onDone) onDone();
+    });
+
+    return wrap;
+  }
+
+  function viewArmy(){
+    const wrap=document.createElement('div');
+    const list=inventoryList();
+    if(!list.length){ wrap.innerHTML='<div class="card">No units yet. Recruit on the Submit tab.</div>'; return wrap; }
+    const grid=document.createElement('div'); grid.className='grid';
+    list.forEach(u=>{
+      const card=document.createElement('div'); card.className='card';
+      card.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center">
+        <div><strong>${u.name}</strong><div class="muted">${u.rarity}</div></div>
+        <div style="text-align:right"><div class="badge">× ${u.count}</div></div></div>
+        <div class="stat">ATK ${u.atk} · DEF ${u.def} · SPD ${u.spd}</div>`;
+      grid.appendChild(card);
+    });
+    wrap.appendChild(grid);
+    return wrap;
+  }
+
+  function viewBattle(){
+    const wrap=document.createElement('div');
+    const me = myProfile();
+    const myArmy = inventoryList();
+    const myPower = calcPower(myArmy);
+    const oppon = makeOpponent(myPower);
+    const oppPower = calcPower(oppon.army);
+
+    const head = document.createElement('div');
+    head.className='card';
+    head.innerHTML = \`
+      <div><strong>Your ELO:</strong> \${me.elo}</div>
+      <div style="margin-top:6px;"><span class="badge">Your Power</span> \${myPower}</div>
+      <div style="margin-top:6px;"><span class="badge">Opponent Power</span> \${oppPower}</div>
+      <div class="muted" style="margin-top:6px;">Opponents are bots for now. Backend PvP coming later.</div>
+      <button class="btn btn-primary" id="fight" style="margin-top:10px">Engage</button>
+    \`;
+    wrap.appendChild(head);
+
+    const logBox = document.createElement('div'); logBox.className='card';
+    wrap.appendChild(logBox);
+
+    head.querySelector('#fight').addEventListener('click', ()=>{
+      const result = resolveBattle(myArmy, oppon.army);
+      const k = 32;
+      const expected = 1/(1+Math.pow(10, (oppPower - myPower)/400));
+      let score = (result.outcome==='win') ? 1 : (result.outcome==='draw'? 0.5 : 0);
+      const newElo = Math.round(me.elo + k*(score - expected));
+      setProfile({ elo: newElo });
+      logBattle({ at: Date.now(), opp: oppon.tag, myPower, oppPower, outcome: result.outcome });
+      logBox.innerHTML = '<div class="'+(result.outcome==='win'?'result-win':(result.outcome==='lose'?'result-lose':'result-draw'))+'"><strong>Result:</strong> '+result.outcome.toUpperCase()+'</div>' +
+        '<div class="muted" style="margin-top:6px">New ELO: '+newElo+'</div>';
+    });
+
+    const prev = battles();
+    if(prev.length){
+      const hist = document.createElement('div'); hist.className='card';
+      hist.innerHTML = '<strong>Last Battles</strong>' + prev.map(b=>{
+        const d = new Date(b.at).toLocaleString();
+        return \`<div style="margin-top:6px" class="\${b.outcome==='win'?'result-win':(b.outcome==='lose'?'result-lose':'result-draw')}">\${d}: \${b.outcome} (vs \${b.opp})</div>\`;
+      }).join('');
+      wrap.appendChild(hist);
+    }
+
+    return wrap;
+  }
+
+  function viewMe(){
+    const s=state();
+    const wrap=document.createElement('div');
+    wrap.innerHTML=\`
+      <div class="card">
+        <div><span class="badge">Alias</span> \${s.me.alias}</div>
+        <div style="margin-top:6px;"><span class="badge">UID</span> \${s.me.uid.slice(0,12)}…</div>
+        <div style="margin-top:6px;"><span class="badge">ELO</span> \${s.me.elo}</div>
+      </div>
+      <div class="card">
+        <button class="btn" id="reset">Reset local data</button>
+        <p class="muted">Safety: public spaces only. No harassment. Consent required for people.</p>
+      </div>\`;
+    wrap.querySelector('#reset').addEventListener('click', ()=> { localStorage.removeItem(KEY); location.reload(); });
+    return wrap;
+  }
+
+  function calcPower(list){
+    let base=0;
+    list.forEach(u=>{ base += ((u.atk*1.2)+(u.def)+(u.spd*0.5)) * u.count; });
+    return Math.round(base);
+  }
+  function makeOpponent(targetPower){
+    const tags = ['Ghost','Vortex','Anvil','Sable','Mako','Kodiak','Rancor','Talon'];
+    const tag = tags[Math.floor(Math.random()*tags.length)] + (Math.floor(Math.random()*89)+11);
+    const pool = Object.keys(UNITS);
+    let armyCounts={};
+    let p=0;
+    while(p < Math.max(20, targetPower*0.9)){
+      const k = pool[Math.floor(Math.random()*pool.length)];
+      armyCounts[k]=(armyCounts[k]||0)+1;
+      const u=UNITS[k];
+      p += ((u.atk*1.2)+(u.def)+(u.spd*0.5));
+      if(Object.keys(armyCounts).length>50) break;
+    }
+    const army = Object.entries(armyCounts).map(([k,c])=>({key:k, count:c, ...UNITS[k]}));
+    return { tag, army };
+  }
+  function resolveBattle(myArmy, oppArmy){
+    const my = calcPower(myArmy) * luck();
+    const op = calcPower(oppArmy) * luck();
+    if (Math.abs(my-op) < 5) return { outcome:'draw' };
+    return { outcome: my>op ? 'win' : 'lose' };
+  }
+  function luck(){ return 0.9 + Math.random()*0.2 }
+
+  function loadImg(src){ return new Promise((res,rej)=>{ const i=new Image(); i.onload=()=>res(i); i.onerror=rej; i.src=src; }); }
+  function toBlob(img, type='image/jpeg', quality=0.85){
+    const c=document.createElement('canvas'); c.width=img.naturalWidth||img.width; c.height=img.naturalHeight||img.height;
+    const x=c.getContext('2d'); x.drawImage(img,0,0);
+    return new Promise(r=> c.toBlob(r, type, quality));
+  }
+  async function pixelate(img){
+    const w=img.naturalWidth||img.width, h=img.naturalHeight||img.height;
+    const c=document.createElement('canvas'), t=document.createElement('canvas');
+    c.width=w; c.height=h; t.width=Math.max(1,Math.floor(w*0.06)); t.height=Math.max(1,Math.floor(h*0.06));
+    const x=c.getContext('2d'), tx=t.getContext('2d'); x.imageSmoothingEnabled=false; tx.imageSmoothingEnabled=false;
+    tx.drawImage(img,0,0,t.width,t.height); x.drawImage(t,0,0,t.width,t.height,0,0,w,h);
+    const out=new Image(); out.src=c.toDataURL('image/jpeg',0.85); await new Promise(r=> out.onload=r); return out;
+  }
+
+  render();
+  if('serviceWorker' in navigator){ navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(()=>{}); }
+  window.addEventListener('error', (e)=>{
+    const box=document.createElement('div');
+    box.style.position='fixed'; box.style.bottom='60px'; box.style.left='0'; box.style.right='0';
+    box.style.background='#7f1d1d'; box.style.color='#fecaca'; box.style.padding='8px'; box.style.fontSize='12px';
+    box.style.borderTop='1px solid #dc2626'; box.style.zIndex='9999';
+    box.textContent='JS error: ' + (e.message||e.error||'unknown');
+    document.body.appendChild(box); setTimeout(()=> box.remove(), 5000);
+  });
+})();</script>
+</body>
+</html>
